@@ -458,11 +458,16 @@ class BoletoParser
     private function extractAmountFromText(string $text): ?int
     {
         $patterns = [
+            // pdftotext -layout: rótulo e valor em linhas distantes.
+            '/TOTAL\s+A\s+PAGAR\b[\s\S]{0,500}?([\d.]+,\d{2})/iu',
+            '/VALOR\s+TOTAL\s*(?:\(R\$\))?\b[\s\S]{0,300}?([\d.]+,\d{2})/iu',
             '/TOTAL\s+A\s+PAGAR\s*[:\-]?\s*R?\$?\s*([\d.]+,\d{2})/iu',
             '/VALOR\s+TOTAL\s*(?:\(R\$\))?\s*[:\-]?\s*R?\$?\s*([\d.]+,\d{2})/iu',
             '/valor\s*(?:do\s*documento|cobrado|a\s*pagar|total)?\s*[:\-]?\s*R\$?\s*([\d.]+,\d{2})/iu',
             // Caesb e similares: "40,4427/11/2026"
             '/(?<![\d.])([\d.]+,\d{2})(?=\d{2}\/\d{2}\/\d{4})/',
+            // Resumo Caesb (layout): "... 27/11/2026                              40,44"
+            '/\b\d{2}\/\d{2}\/\d{4}\s+([\d.]+,\d{2})\s*$/um',
         ];
 
         foreach ($patterns as $pattern) {

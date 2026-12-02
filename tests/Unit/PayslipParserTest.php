@@ -106,3 +106,79 @@ test('lê adiantamento quinzenal', function () {
 test('retorna nulo para pdf que não é contracheque', function () {
     expect((new PayslipParser)->parseText("17/08 SUPERMERCADO BH 189,90\n"))->toBeNull();
 });
+
+const SMALOT_PAYSLIP = <<<'TXT'
+DEMONSTRATIVO DE
+PAGAMENTO
+Mês / Ano
+11/2026
+Folha Nº
+Empresa	CNPJ
+62.173.620/0131-68
+Nome do Funcionário
+LUIS FELIPE ARAUJO PIMENTA
+Cargo
+Matrícula
+729999
+Salário Dep IRDep SF
+Cod.	Descrição	Qtde.Vencimentos Descontos
+SERASA S.A.
+Analista De Desenvolvimento De Software II
+8.241,1300 00
+Data de Admissão
+14/09/2020
+0004	30,00 8.241,13Salário
+0034	2,00 494,46Triênio
+0247	6,23 544,23Hora Extra Noturna 100%
+0344	48,44DSR sobre Horas Extras Noturnas
+0346	197,90DSR sobre Horas Extras
+8774	12,20 133,22Adicional Noturno Horas Extras 25%
+2075	1,00Desc Vale-Alimentação
+2103	988,07INSS Normal
+2125	1.475,88Imposto de Renda Normal
+5562	3.296,45Desc Adiantamento Quinzenal
+8030	659,29PP. BÁSICA - VGBL ITAU
+TOTAIS
+Banco
+341
+Agência
+7.147
+Conta Corrente
+LÍQUIDO:
+71219-9
+Data de Crédito
+3.238,69
+9.659,38 6.420,69
+27/11/2026
+TXT;
+
+test('lê contracheque sem layout (fallback smalot) separando descontos pela descrição', function () {
+    $payslip = (new PayslipParser)->parseText(SMALOT_PAYSLIP);
+
+    expect($payslip)->not->toBeNull()
+        ->and($payslip['kind'])->toBe(Payslip::KIND_MONTHLY)
+        ->and($payslip['reference_month'])->toBe('2026-11')
+        ->and($payslip['credit_date'])->toBe('2026-11-27')
+        ->and($payslip['net_amount'])->toBe(323869)
+        ->and($payslip['gross_amount'])->toBe(965938)
+        ->and($payslip['deductions_amount'])->toBe(642069)
+        ->and($payslip['items'])->toHaveCount(11)
+        ->and(array_sum(array_column($payslip['items'], 'earnings')))->toBe(965938)
+        ->and(array_sum(array_column($payslip['items'], 'deductions')))->toBe(642069);
+
+    expect($payslip['items'][0])->toMatchArray([
+        'code' => '0004',
+        'description' => 'Salário',
+        'quantity' => '30,00',
+        'earnings' => 824113,
+        'deductions' => 0,
+    ])->and($payslip['items'][6])->toMatchArray([
+        'description' => 'Desc Vale-Alimentação',
+        'earnings' => 0,
+        'deductions' => 100,
+    ])->and($payslip['items'][10])->toMatchArray([
+        'description' => 'PP. BÁSICA - VGBL ITAU',
+        'earnings' => 0,
+        'deductions' => 65929,
+    ]);
+});

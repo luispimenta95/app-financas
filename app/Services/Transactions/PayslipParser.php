@@ -6,10 +6,11 @@ use App\Models\Transactions\Payslip;
 use Illuminate\Support\Carbon;
 
 /**
- * Lê o texto (pdftotext -layout) do demonstrativo de pagamento da folha (Apdata).
+ * Lê o texto do demonstrativo de pagamento da folha (Apdata).
  *
- * Quantidade, vencimento e desconto usam o mesmo formato numérico (0,00);
- * a coluna de cada valor é decidida pela posição em relação ao cabeçalho.
+ * Preferência: pdftotext -layout (colunas por posição no cabeçalho).
+ * Fallback: texto sem layout (ex.: smalot/pdfparser), usando heurística
+ * de descrição para separar vencimentos e descontos.
  */
 class PayslipParser
 {
@@ -31,33 +32,43 @@ class PayslipParser
     {
         $lines = preg_split('/\R/u', $text) ?: [];
         $columns = null;
+        $layout = false;
         $items = [];
         $gross = null;
         $deductions = null;
         $net = null;
 
-        foreach ($lines as $line) {
+        foreach ($lines as $index => $line) {
             if ($columns === null) {
                 $columns = $this->detectColumns($line);
+
+                if ($columns !== null) {
+                    $layout = $this->hasUsableLayout($columns);
+                }
 
                 continue;
             }
 
             if (preg_match('/^\s*TOTAIS\b/u', $line)) {
                 $values = $this->moneyTokens($line);
+
+                if (count($values) < 2) {
+                    $values = $this->findTotalsAfter($lines, $index + 1);
+                }
+
                 $gross = isset($values[0]) ? $this->toCents($values[0]['value']) : null;
-                $deductions = isset($values[1]) ? $this->toCents($values[1]['value']) : 0;
+                $deductions = isset($values[1]) ? $this->toCents($values[1]['value']) : ($values === [] ? null : 0);
 
                 continue;
             }
 
-            if (preg_match('/L[ÍI]QUIDO:\s*('.self::MONEY.')/u', $line, $match)) {
-                $net = $this->toCents($match[1]);
+            if (($foundNet = $this->extractNet($line, $lines, $index)) !== null) {
+                $net = $foundNet;
 
                 break;
             }
 
-            if ($gross === null && ($item = $this->parseItem($line, $columns, count($items))) !== null) {
+            if ($gross === null && ($item = $this->parseItem($line, $columns, $layout, count($items))) !== null) {
                 $items[] = $item;
             }
         }
@@ -97,6 +108,19 @@ class PayslipParser
         ];
     }
 
+    /**
+     * @param  array{quantity: int, earnings: int, deductions: int}  $columns
+     */
+    private function hasUsableLayout(array $columns): bool
+    {
+        if (min(array_values($columns)) < 0) {
+            return false;
+        }
+
+        // Layout real: "Qtde.    Vencimentos"; smalot cola "Qtde.Vencimentos".
+        return ($columns['earnings'] - $columns['quantity']) >= 15;
+    }
+
     private function columnEnd(string $line, string $label): int
     {
         $position = mb_strpos($line, $label);
@@ -108,7 +132,18 @@ class PayslipParser
      * @param  array{quantity: int, earnings: int, deductions: int}  $columns
      * @return array{code: ?string, description: string, quantity: ?string, earnings: int, deductions: int, sort_order: int}|null
      */
-    private function parseItem(string $line, array $columns, int $sortOrder): ?array
+    private function parseItem(string $line, array $columns, bool $layout, int $sortOrder): ?array
+    {
+        return $layout
+            ? $this->parseItemWithLayout($line, $columns, $sortOrder)
+            : $this->parseItemWithoutLayout($line, $sortOrder);
+    }
+
+    /**
+     * @param  array{quantity: int, earnings: int, deductions: int}  $columns
+     * @return array{code: ?string, description: string, quantity: ?string, earnings: int, deductions: int, sort_order: int}|null
+     */
+    private function parseItemWithLayout(string $line, array $columns, int $sortOrder): ?array
     {
         if (!preg_match('/^\s*(\d{3,5})\s+(\S.*)$/u', $line, $match)) {
             return null;
@@ -151,6 +186,113 @@ class PayslipParser
         }
 
         return $item;
+    }
+
+    /**
+     * Texto sem colunas (smalot): "0004\t30,00 8.241,13Salário" ou "2103\t988,07INSS Normal".
+     *
+     * @return array{code: ?string, description: string, quantity: ?string, earnings: int, deductions: int, sort_order: int}|null
+     */
+    private function parseItemWithoutLayout(string $line, int $sortOrder): ?array
+    {
+        if (!preg_match('/^\s*(\d{3,5})\s+(\S.*)$/u', $line, $match)) {
+            return null;
+        }
+
+        $code = $match[1];
+        $rest = $match[2];
+        $tokens = $this->moneyTokens($rest);
+
+        if ($tokens === []) {
+            return null;
+        }
+
+        $description = trim((string) preg_replace('/'.self::MONEY.'/u', ' ', $rest));
+        $description = trim((string) preg_replace('/\s+/u', ' ', $description));
+
+        if ($description === '') {
+            return null;
+        }
+
+        $quantity = null;
+        $amountToken = $tokens[0]['value'];
+
+        if (count($tokens) >= 2) {
+            $quantity = $tokens[0]['value'];
+            $amountToken = $tokens[1]['value'];
+        }
+
+        $amount = $this->toCents($amountToken);
+        $isDeduction = $this->looksLikeDeduction($description);
+
+        return [
+            'code' => $code,
+            'description' => $description,
+            'quantity' => $isDeduction && count($tokens) === 1 ? null : $quantity,
+            'earnings' => $isDeduction ? 0 : $amount,
+            'deductions' => $isDeduction ? $amount : 0,
+            'sort_order' => $sortOrder,
+        ];
+    }
+
+    private function looksLikeDeduction(string $description): bool
+    {
+        $normalized = mb_strtolower($description);
+
+        return (bool) preg_match(
+            '/\b(desc\.?|desconto|inss|irrf|imposto de renda|vale[-\s]?alimenta|vale[-\s]?transporte|pens[aã]o|adiantamento|fgts|contribu|sindical|emprest|empr[eé]stimo|plano de sa[uú]de|assist[eê]ncia|vgbl|pgbl|pp\.?\s*b[aá]sica)\b/u',
+            $normalized,
+        );
+    }
+
+    /**
+     * @param  list<string>  $lines
+     */
+    private function extractNet(string $line, array $lines, int $index): ?int
+    {
+        if (preg_match('/L[ÍI]QUIDO:\s*('.self::MONEY.')/u', $line, $match)) {
+            return $this->toCents($match[1]);
+        }
+
+        if (!preg_match('/L[ÍI]QUIDO:\s*$/u', $line) && !preg_match('/^\s*L[ÍI]QUIDO:\s*$/u', $line)) {
+            return null;
+        }
+
+        for ($offset = 1; $offset <= 8; $offset++) {
+            $candidate = $lines[$index + $offset] ?? null;
+
+            if ($candidate === null) {
+                break;
+            }
+
+            $tokens = $this->moneyTokens($candidate);
+
+            if ($tokens !== []) {
+                return $this->toCents($tokens[0]['value']);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Sem layout, "TOTAIS" vem sozinho e os dois valores aparecem depois
+     * (às vezes depois do líquido). Procura a primeira linha com 2 monetários.
+     *
+     * @param  list<string>  $lines
+     * @return list<array{value: string, start: int, end: int}>
+     */
+    private function findTotalsAfter(array $lines, int $start): array
+    {
+        for ($index = $start; $index < min($start + 24, count($lines)); $index++) {
+            $tokens = $this->moneyTokens($lines[$index]);
+
+            if (count($tokens) >= 2) {
+                return $tokens;
+            }
+        }
+
+        return [];
     }
 
     /**
@@ -207,20 +349,31 @@ class PayslipParser
 
     private function referenceMonth(string $text): ?string
     {
-        if (!preg_match('/M[êe]s\s*\/\s*Ano.*\R.*?\b(\d{2})\/(\d{4})\b/u', $text, $match)) {
-            return null;
+        if (preg_match('/M[êe]s\s*\/\s*Ano.*\R.*?\b(\d{2})\/(\d{4})\b/u', $text, $match)) {
+            return $match[2].'-'.$match[1];
         }
 
-        return $match[2].'-'.$match[1];
+        // Fallback sem layout: valor nas linhas seguintes ao rótulo.
+        if (preg_match('/M[êe]s\s*\/\s*Ano\b(.*)$/us', $text, $after)
+            && preg_match('/\b(\d{2})\/(\d{4})\b/u', $after[1], $match)) {
+            return $match[2].'-'.$match[1];
+        }
+
+        return null;
     }
 
     private function creditDate(string $text): ?string
     {
-        if (!preg_match('/Data de Cr[ée]dito.*\R.*?\b(\d{2}\/\d{2}\/\d{4})\b/u', $text, $match)) {
-            return null;
+        if (preg_match('/Data de Cr[ée]dito.*\R.*?\b(\d{2}\/\d{2}\/\d{4})\b/u', $text, $match)) {
+            return Carbon::createFromFormat('d/m/Y', $match[1])->toDateString();
         }
 
-        return Carbon::createFromFormat('d/m/Y', $match[1])->toDateString();
+        if (preg_match('/Data de Cr[ée]dito\b(.*)$/us', $text, $after)
+            && preg_match('/\b(\d{2}\/\d{2}\/\d{4})\b/u', $after[1], $match)) {
+            return Carbon::createFromFormat('d/m/Y', $match[1])->toDateString();
+        }
+
+        return null;
     }
 
     /**
@@ -233,6 +386,18 @@ class PayslipParser
                 $tokens = $this->moneyTokens($lines[$index + 1] ?? '');
 
                 return isset($tokens[0]) ? $this->toCents($tokens[0]['value']) : null;
+            }
+
+            // Fallback: salário aparece colado ("8.241,1300 00") depois de Matrícula.
+            if (str_contains($line, 'Matrícula') || str_contains($line, 'Salário')) {
+                for ($offset = 1; $offset <= 6; $offset++) {
+                    $candidate = $lines[$index + $offset] ?? '';
+                    $tokens = $this->moneyTokens($candidate);
+
+                    if ($tokens !== []) {
+                        return $this->toCents($tokens[0]['value']);
+                    }
+                }
             }
         }
 

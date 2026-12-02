@@ -96,7 +96,11 @@ Testes de referência: `tests/Feature/BoletoParserTest.php`.
 
 - Já existentes: `CREDIT_CARD_PDF`, `PAYSLIP_PDF`
 - Extração de texto PDF: `CreditCardStatementTextExtractor` (pdftotext + smalot/pdfparser)
+- Contracheque Apdata **depende de `pdftotext -layout`** (pacote `poppler-utils` na imagem). Sem isso o smalot devolve texto sem colunas e o líquido/proventos falham.
+- `PayslipParser` tem fallback sem layout (heurística por descrição), mas o caminho bom é pdftotext.
+- Boleto e fatura convivem no mesmo extractor; boleto tolera texto sem layout.
 - Mesmo padrão de página upload + importer + feature gate
+- Imagem: `homelab/app-financas-image/Dockerfile` já instala `poppler-utils` — após alterar, `docker compose build app-financas && docker compose up -d app-financas`
 
 ## Filament / UI
 

@@ -5,13 +5,16 @@ namespace App\Filament\Widgets;
 use App\Enums\TransactionType;
 use App\Filament\Resources\Transactions\TransactionResource;
 use App\Models\Transactions\Transaction;
+use App\Services\Transactions\MonthlyBalanceService;
 use App\Tables\Columns\MoneyColumn;
 use Filament\Support\Colors\Color;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget as BaseWidget;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\HtmlString;
 
 class UpcomingDueTransactionsWidget extends BaseWidget
 {
@@ -23,18 +26,24 @@ class UpcomingDueTransactionsWidget extends BaseWidget
 
     protected static ?string $pollingInterval = null;
 
-    public function getTableHeading(): string
+    public function getTableHeading(): string|Htmlable
     {
         $query = $this->upcomingDueQuery();
-        $total = (int) (clone $query)->sum('amount');
-        $count = (int) (clone $query)->count();
+        $income = (int) (clone $query)->where('transaction_type', TransactionType::Income)->sum('amount');
+        $expense = (int) (clone $query)->where('transaction_type', TransactionType::Expense)->sum('amount');
 
-        if ($count === 0) {
-            return 'Vencem nos próximos 7 dias';
-        }
+        $current = app(MonthlyBalanceService::class)->currentBalance(
+            now()->startOfMonth()->toDateString(),
+            now()->endOfMonth()->toDateString(),
+        );
+        $projectedBalance = $current + $income - $expense;
 
-        return 'Vencem nos próximos 7 dias · '.$count
-            .' · R$ '.number_format($total / 100, 2, ',', '.');
+        return new HtmlString(view('filament.widgets.upcoming-due-heading', [
+            'incomeLabel' => $this->formatCurrency($income),
+            'expenseLabel' => $this->formatCurrency($expense),
+            'projectedBalance' => $projectedBalance,
+            'projectedBalanceLabel' => $this->formatCurrency($projectedBalance),
+        ])->render());
     }
 
     public function table(Table $table): Table
@@ -147,5 +156,10 @@ class UpcomingDueTransactionsWidget extends BaseWidget
             $diff <= 2 => 'warning',
             default => 'gray',
         };
+    }
+
+    private function formatCurrency(int $currency): string
+    {
+        return 'R$ '.number_format($currency / 100, 2, ',', '.');
     }
 }

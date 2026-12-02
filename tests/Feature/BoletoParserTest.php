@@ -31,6 +31,26 @@ test('parser lê segunda via Caesb sem linha digitável em texto', function () {
         ->and($parsed['digitable_line'])->toStartWith('ref:caesb:');
 });
 
+test('parser lê Caesb com texto pdftotext -layout (valor longe do rótulo)', function () {
+    $text = "COMPANHIA DE SANEAMENTO AMBIENTAL DO DISTRITO FEDERAL\n"
+        ."MÊS/ANO: 11/2026\n"
+        ."INSCRIÇÃO: 928114-2\n"
+        ."DATA DE VENCIMENTO\n"
+        ."27/11/2026\n"
+        ."RESOLUÇÃO ADASA Nº 02/2022                                  TOTAL A PAGAR\n"
+        ."esgotamento sanitário. TFU: Taxa de Fiscalização                40,44\n"
+        ."INSCRIÇÃO                                 MÊS/ANO                               ORIGEM                          VENCIMENTO                          VALOR TOTAL (R$)\n"
+        ."928114-2                                 11/2026                                 1                              27/11/2026                              40,44\n";
+
+    $parsed = app(BoletoParser::class)->parseText($text);
+
+    expect($parsed)->not->toBeNull()
+        ->and($parsed['amount'])->toBe(4044)
+        ->and($parsed['due_date']->toDateString())->toBe('2026-11-27')
+        ->and($parsed['beneficiary'])->toBe('CAESB')
+        ->and($parsed['digitable_line'])->toMatch('/^ref:(caesb|saneamento):9281142:/');
+});
+
 test('parser extrai boleto de concessionária (48 dígitos)', function () {
     // Produto 8, segmento 1, valor-id 6, valor R$ 49,04 (= 00000004904)
     $barcode = '81600000000490400000000000000000000000000000';

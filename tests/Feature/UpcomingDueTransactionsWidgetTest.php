@@ -108,6 +108,34 @@ test('lista pendencias que vencem nos proximos 7 dias', function () {
         ->assertDontSee('Fora da janela')
         ->assertDontSee('Ja paga')
         ->assertDontSee('Vencida ontem')
+        ->assertSee('Entradas')
+        ->assertSee('Saídas')
+        ->assertSee('Saldo final projetado')
+        ->assertSee('R$ 300,00');
+});
+
+test('heading separa entradas saidas e saldo projetado', function () {
+    createUpcomingTransaction([
+        'description' => 'Salario',
+        'transaction_type' => TransactionType::Income,
+        'due_date' => '2026-11-24',
+        'date' => '2026-11-24',
+        'amount' => 50000,
+    ]);
+    createUpcomingTransaction([
+        'description' => 'Aluguel',
+        'transaction_type' => TransactionType::Expense,
+        'due_date' => '2026-11-25',
+        'date' => '2026-11-25',
+        'amount' => 20000,
+    ]);
+
+    Livewire::test(UpcomingDueTransactionsWidget::class)
+        ->assertSee('Entradas')
+        ->assertSee('R$ 500,00')
+        ->assertSee('Saídas')
+        ->assertSee('R$ 200,00')
+        ->assertSee('Saldo final projetado')
         ->assertSee('R$ 300,00');
 });
 
