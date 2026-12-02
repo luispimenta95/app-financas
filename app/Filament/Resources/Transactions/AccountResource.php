@@ -21,6 +21,9 @@ class AccountResource extends Resource
 
     protected static ?string $modelLabel = 'conta';
 
+    // A conta é sempre única: sem aba própria na navegação (recurso/rota mantidos).
+    protected static bool $shouldRegisterNavigation = false;
+
     protected static ?string $recordTitleAttribute = 'name';
 
     public static function canCreate(): bool
