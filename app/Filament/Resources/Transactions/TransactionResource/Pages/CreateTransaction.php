@@ -39,7 +39,7 @@ class CreateTransaction extends CreateRecord
         $data['is_installment'] = (bool) ($data['recurrence'] ?? false)
             && (bool) ($data['is_installment'] ?? false);
 
-        return $data;
+        return TransactionResource::normalizeInvestmentId($data);
     }
 
     protected function afterCreate(): void
