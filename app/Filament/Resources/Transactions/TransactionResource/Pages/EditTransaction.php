@@ -68,7 +68,7 @@ class EditTransaction extends EditRecord
             );
         }
 
-        return $data;
+        return TransactionResource::normalizeInvestmentId($data);
     }
 
     protected function getHeaderActions(): array

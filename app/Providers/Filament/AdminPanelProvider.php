@@ -11,6 +11,7 @@ use Filament\Navigation\MenuItem;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
@@ -28,6 +29,12 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->login()
             ->spa()
+            // Mesmo layout do app: sem menu lateral, navegação em abas no topo.
+            ->topNavigation()
+            ->renderHook(
+                PanelsRenderHook::TOPBAR_AFTER,
+                fn (): string => view('filament.navigation-tabs')->render(),
+            )
             ->brandName((string) config('financas.brand', 'Finanças').' · Admin')
             ->brandLogo(asset('images/logo.svg'))
             ->brandLogoHeight('2rem')

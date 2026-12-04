@@ -41,7 +41,9 @@ class DashPanelProvider extends PanelProvider
             ->passwordReset()
             ->spa()
             ->profile(page: EditProfile::class, isSimple: false)
-            ->sidebarCollapsibleOnDesktop()
+            // Layout sem menu lateral: navegação principal em abas no topo
+            // (ver resources/views/filament/navigation-tabs.blade.php).
+            ->topNavigation()
             ->maxContentWidth('full')
             ->databaseNotifications()
             ->userMenuItems([
@@ -66,6 +68,10 @@ class DashPanelProvider extends PanelProvider
             ])
             ->defaultThemeMode(ThemeMode::Dark)
             ->viteTheme('resources/css/filament/dash/theme.css')
+            ->renderHook(
+                PanelsRenderHook::TOPBAR_AFTER,
+                fn (): string => view('filament.navigation-tabs')->render(),
+            )
             ->renderHook(
                 PanelsRenderHook::STYLES_AFTER,
                 fn (): string => '<link rel="stylesheet" href="'.e(asset('css/statement-upload.css')).'">'

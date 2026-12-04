@@ -51,6 +51,18 @@ class Category extends Model
         return $this->slug === static::INVESTMENTS_SLUG;
     }
 
+    public static function isInvestmentsId(mixed $categoryId): bool
+    {
+        if (!is_string($categoryId) || $categoryId === '') {
+            return false;
+        }
+
+        return static::query()
+            ->whereKey($categoryId)
+            ->where('slug', static::INVESTMENTS_SLUG)
+            ->exists();
+    }
+
     public function isCreditCard(): bool
     {
         return $this->slug === static::CREDIT_CARD_SLUG;

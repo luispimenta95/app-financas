@@ -23,6 +23,49 @@
     @apply text-blue-600 dark:text-blue-400 font-bold tracking-tight;
 }
 
+/* Layout em abas: sem menu lateral */
+.fi-sidebar,
+.fi-sidebar-close-overlay,
+.fi-topbar-open-sidebar-btn,
+.fi-topbar-close-sidebar-btn {
+    display: none !important;
+}
+
+/* A navegação nativa do topbar é substituída pela barra de abas abaixo dele */
+.fi-topbar nav > ul {
+    display: none !important;
+}
+
+.app-tabs {
+    @apply sticky z-10 border-b border-slate-200 bg-white/90 backdrop-blur-md dark:border-white/10 dark:bg-slate-900/90;
+    top: 4rem;
+}
+
+.app-tabs-list {
+    @apply mx-auto flex w-full items-center gap-1 overflow-x-auto px-4 py-2 md:px-6 lg:px-8;
+    scrollbar-width: none;
+}
+
+.app-tabs-list::-webkit-scrollbar {
+    display: none;
+}
+
+.app-tab {
+    @apply flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-slate-600 outline-none transition duration-75 hover:bg-blue-50 hover:text-blue-700 focus-visible:bg-blue-50 dark:text-slate-300 dark:hover:bg-white/5 dark:hover:text-white;
+}
+
+.app-tab-icon {
+    @apply h-5 w-5 shrink-0 text-slate-400 dark:text-slate-500;
+}
+
+.app-tab-active {
+    @apply bg-blue-600 text-white shadow-md shadow-blue-500/20 hover:bg-blue-600 hover:text-white dark:bg-blue-600 dark:text-white dark:hover:bg-blue-600;
+}
+
+.app-tab-active .app-tab-icon {
+    @apply text-white;
+}
+
 .fi-sidebar-item-button {
     @apply dark:hover:bg-blue-500/10;
 }
@@ -58,7 +101,8 @@
 @media (min-width: 768px) {
     .fi-page-header-widgets {
         @apply sticky backdrop-blur-md;
-        top: 4rem;
+        /* topbar (4rem) + barra de abas (~3.25rem) */
+        top: 7.25rem;
     }
 }
 
@@ -126,7 +170,7 @@
     }
 
     .fi-ta-group-header {
-        scroll-margin-top: 5rem;
+        scroll-margin-top: 8.25rem;
     }
 
     /* Perfil: aside vira bloco único no celular */
@@ -136,8 +180,8 @@
 }
 
 .fi-ta-group-header {
-    /* Espaço para topbar (4rem) + widget sticky (~7rem) ao usar scrollIntoView */
-    scroll-margin-top: 11rem;
+    /* Espaço para topbar (4rem) + abas (~3.25rem) + widget sticky (~7rem) ao usar scrollIntoView */
+    scroll-margin-top: 14.25rem;
 }
 
 .fi-header-heading {

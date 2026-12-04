@@ -7,12 +7,14 @@ use App\Filament\Exports\Transactions\TransactionExporter;
 use App\Filament\Resources\Transactions\TransactionResource\Pages;
 use App\Filament\Resources\Transactions\TransactionResource\Widgets;
 use App\Forms\Components\NativeFileUpload;
+use App\Models\Investment;
 use App\Models\Transactions\Category;
 use App\Models\Transactions\Transaction;
 use App\Support\PlanFeature;
 use App\Tables\Columns\MoneyColumn;
 use Filament\Forms;
 use Filament\Forms\Form;
+use Filament\Forms\Get;
 use Filament\Resources\Resource;
 use Filament\Support\Colors\Color;
 use Filament\Support\Enums\FontWeight;
@@ -56,6 +58,37 @@ class TransactionResource extends Resource
                             ->native(false)
                             ->live()
                             ->required(),
+
+                        Forms\Components\Select::make('investment_id')
+                            ->label('Investimento')
+                            ->placeholder('Selecione o investimento')
+                            ->options(fn (): array => static::investmentOptions())
+                            ->searchable()
+                            ->preload()
+                            ->native(false)
+                            ->live()
+                            ->columnSpanFull()
+                            ->visible(fn (Get $get): bool => static::shouldLinkInvestment($get('category_id')))
+                            ->required(fn (Get $get, ?Transaction $record): bool => static::shouldLinkInvestment($get('category_id'))
+                                && ($record === null || filled($record->investment_id)))
+                            ->helperText(function (): string {
+                                if (!Investment::query()->exists()) {
+                                    return 'Nenhum investimento cadastrado. Cadastre um em Investimentos para selecionar aqui. O valor do lançamento será somado ao investimento escolhido.';
+                                }
+
+                                return 'O valor deste lançamento será somado ao valor aplicado do investimento selecionado.';
+                            })
+                            ->rule(function (Get $get) {
+                                return function (string $attribute, mixed $value, \Closure $fail) use ($get): void {
+                                    if (!static::shouldLinkInvestment($get('category_id')) || blank($value)) {
+                                        return;
+                                    }
+
+                                    if (!Investment::query()->whereKey($value)->exists()) {
+                                        $fail('Selecione um investimento cadastrado.');
+                                    }
+                                };
+                            }),
 
                         Money::make('amount')
                             ->label('Total')
@@ -130,9 +163,9 @@ class TransactionResource extends Resource
                             })
                             ->dehydrateStateUsing(fn (mixed $state): ?string => static::normalizeDateInput($state))
                             ->helperText('Usada nos widgets de receitas, despesas e saldo. A listagem e o somatório usam o mês de vencimento.')
-                            ->visible(fn (Forms\Get $get): bool => (bool) $get('finished'))
-                            ->required(fn (Forms\Get $get): bool => (bool) $get('finished'))
-                            ->default(fn (Forms\Get $get): ?string => $get('due_date'))
+                            ->visible(fn (Get $get): bool => (bool) $get('finished'))
+                            ->required(fn (Get $get): bool => (bool) $get('finished'))
+                            ->default(fn (Get $get): ?string => $get('due_date'))
                             ->rule(function () {
                                 return function (string $attribute, mixed $value, \Closure $fail): void {
                                     if (blank($value)) {
@@ -159,7 +192,7 @@ class TransactionResource extends Resource
                             ->boolean()
                             ->default(false)
                             ->helperText('Apenas parcelas recebem o título Parcela X de Y. Recorrências comuns ficam sem numeração.')
-                            ->visible(fn (Forms\Get $get): bool => (bool) $get('recurrence'))
+                            ->visible(fn (Get $get): bool => (bool) $get('recurrence'))
                             ->disabled(fn (?Transaction $record): bool => $record !== null),
 
                         Forms\Components\TextInput::make('recurrence_months')
@@ -168,16 +201,16 @@ class TransactionResource extends Resource
                             ->minValue(1)
                             ->maxValue(120)
                             ->default(1)
-                            ->helperText(fn (Forms\Get $get): ?string => (bool) $get('is_installment')
+                            ->helperText(fn (Get $get): ?string => (bool) $get('is_installment')
                                 ? 'Cada parcela ficará como Parcela 1 de Y, Parcela 2 de Y, etc.'
                                 : null)
-                            ->visible(fn (Forms\Get $get, ?Transaction $record): bool => (bool) $get('recurrence') && $record === null),
+                            ->visible(fn (Get $get, ?Transaction $record): bool => (bool) $get('recurrence') && $record === null),
 
                         Forms\Components\Toggle::make('fixed_amount_recurrence')
                             ->label('Valor fixo nas recorrencias')
                             ->helperText('Marcado: repete o valor atual em todos os meses. Desmarcado: cria meses futuros com valor 0 para editar depois.')
                             ->default(false)
-                            ->visible(fn (Forms\Get $get, ?Transaction $record): bool => (bool) $get('recurrence') && $record === null),
+                            ->visible(fn (Get $get, ?Transaction $record): bool => (bool) $get('recurrence') && $record === null),
 
                         Forms\Components\Fieldset::make('Informações Adicionais')
                             ->columnSpanFull()
@@ -433,8 +466,64 @@ class TransactionResource extends Resource
                     ->color('warning')
                     ->visible(fn (): bool => financas_user_can(PlanFeature::BOLETO_PDF))
                     ->url(fn (): string => static::getUrl('uploadBoleto')),
-                Tables\Actions\CreateAction::make(),
+                Tables\Actions\CreateAction::make()
+                    ->mutateFormDataUsing(function (array $data): array {
+                        $dueDate = static::normalizeDateInput($data['due_date'] ?? ($data['date'] ?? null));
+                        $data['due_date'] = $dueDate;
+                        $data['date'] = $dueDate;
+
+                        if (!($data['finished'] ?? false)) {
+                            $data['payment_date'] = null;
+                        } else {
+                            $data['payment_date'] = static::normalizeDateInput($data['payment_date'] ?? $dueDate) ?? $dueDate;
+                        }
+
+                        unset($data['recurrence_months'], $data['fixed_amount_recurrence']);
+
+                        return static::normalizeInvestmentId($data);
+                    }),
             ]);
+    }
+
+    public static function shouldLinkInvestment(mixed $categoryId): bool
+    {
+        return Category::isInvestmentsId($categoryId)
+            && financas_user_can(PlanFeature::INVESTMENTS);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public static function normalizeInvestmentId(array $data): array
+    {
+        if (!Category::isInvestmentsId($data['category_id'] ?? null)) {
+            $data['investment_id'] = null;
+
+            return $data;
+        }
+
+        if (array_key_exists('investment_id', $data) && blank($data['investment_id'])) {
+            $data['investment_id'] = null;
+        }
+
+        return $data;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function investmentOptions(): array
+    {
+        return Investment::query()
+            ->orderBy('name')
+            ->get()
+            ->mapWithKeys(fn (Investment $investment): array => [
+                $investment->getKey() => $investment->name
+                    . (filled($investment->institution) ? ' · ' . $investment->institution : '')
+                    . ' · R$ ' . number_format($investment->amount / 100, 2, ',', '.'),
+            ])
+            ->all();
     }
 
     public static function getGridTableColumns(): array

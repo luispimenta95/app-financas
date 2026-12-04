@@ -3,10 +3,13 @@
 namespace App\Models\Transactions;
 
 use App\Enums\TransactionType;
+use App\Models\Investment;
 use App\Models\Scopes\TenantScope;
 use App\Models\Traits\BelongsToUser;
 use App\Models\User;
+use App\Observers\TransactionInvestmentObserver;
 use App\Services\Transactions\InstallmentTitle;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -19,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 #[ScopedBy([TenantScope::class])]
+#[ObservedBy([TransactionInvestmentObserver::class])]
 class Transaction extends Model
 {
     use BelongsToUser, HasFactory, HasUuids;
@@ -38,6 +42,7 @@ class Transaction extends Model
         'description',
         'account_id',
         'category_id',
+        'investment_id',
         'attachment',
     ];
 
@@ -67,6 +72,11 @@ class Transaction extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
+    }
+
+    public function investment(): BelongsTo
+    {
+        return $this->belongsTo(Investment::class);
     }
 
     public function creditCardStatement(): HasOne
