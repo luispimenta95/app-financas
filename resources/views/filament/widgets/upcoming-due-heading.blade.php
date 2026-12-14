@@ -5,7 +5,7 @@
 @endphp
 
 <span class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-4 sm:gap-y-1">
-    <span class="shrink-0">Vencem nos próximos 7 dias</span>
+    <span class="shrink-0">Vencem nos próximos {{ $interval }} dias</span>
 
     <span class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm font-normal text-gray-600 dark:text-gray-400">
         <span>

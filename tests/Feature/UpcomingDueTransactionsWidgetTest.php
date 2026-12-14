@@ -3,6 +3,7 @@
 use App\Enums\TransactionType;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Widgets\UpcomingDueTransactionsWidget;
+use App\Helpers\Constants;
 use App\Models\Transactions\Account;
 use App\Models\Transactions\Category;
 use App\Models\Transactions\Transaction;
@@ -64,7 +65,7 @@ test('widget aparece no dashboard', function () {
         ->toContain(UpcomingDueTransactionsWidget::class);
 });
 
-test('lista pendencias que vencem nos proximos 7 dias', function () {
+test('lista pendencias que vencem na janela configurada', function () {
     createUpcomingTransaction([
         'description' => 'Luz',
         'due_date' => '2026-11-22',
@@ -79,8 +80,8 @@ test('lista pendencias que vencem nos proximos 7 dias', function () {
     ]);
     createUpcomingTransaction([
         'description' => 'Fora da janela',
-        'due_date' => '2026-11-29',
-        'date' => '2026-11-29',
+        'due_date' => '2026-12-02',
+        'date' => '2026-12-02',
         'amount' => 99900,
     ]);
     createUpcomingTransaction([
@@ -98,10 +99,11 @@ test('lista pendencias que vencem nos proximos 7 dias', function () {
         'amount' => 8000,
     ]);
 
-    expect(Transaction::query()->upcomingDue(7)->pluck('description')->all())
+    expect(Transaction::query()->upcomingDue(Constants::UPCOMING_DUE_DAYS)->pluck('description')->all())
         ->toBe(['Luz', 'Internet']);
 
     Livewire::test(UpcomingDueTransactionsWidget::class)
+        ->assertSee('Vencem nos próximos ' . Constants::UPCOMING_DUE_DAYS . ' dias')
         ->assertSee('Luz')
         ->assertSee('Internet')
         ->assertSee('Hoje')
@@ -147,7 +149,7 @@ test('scope upcomingDue considera apenas nao finalizadas na janela', function ()
         'finished' => true,
         'payment_date' => '2026-11-22',
     ]);
-    createUpcomingTransaction(['due_date' => '2026-12-01', 'date' => '2026-12-01']);
+    createUpcomingTransaction(['due_date' => '2026-12-02', 'date' => '2026-12-02']);
 
-    expect(Transaction::query()->upcomingDue(7)->count())->toBe(1);
+    expect(Transaction::query()->upcomingDue(Constants::UPCOMING_DUE_DAYS)->count())->toBe(1);
 });

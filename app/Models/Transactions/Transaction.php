@@ -3,6 +3,7 @@
 namespace App\Models\Transactions;
 
 use App\Enums\TransactionType;
+use App\Helpers\Constants;
 use App\Models\Investment;
 use App\Models\Scopes\TenantScope;
 use App\Models\Traits\BelongsToUser;
@@ -57,6 +58,18 @@ class Transaction extends Model
             'due_date' => 'date',
             'payment_date' => 'date',
         ];
+    }
+
+    /**
+     * HasUuids recusa a chave e a rota responde 404 quando o id gravado
+     * não é um UUID (há lançamentos antigos nesse estado). A busca normal
+     * ainda respeita o escopo do usuário.
+     *
+     * @param  Builder<static>  $query
+     */
+    public function resolveRouteBindingQuery($query, $value, $field = null)
+    {
+        return parent::resolveRouteBindingQuery($query, $value, $field);
     }
 
     public function user(): BelongsTo
@@ -231,7 +244,7 @@ class Transaction extends Model
      * Usa limite superior exclusivo (< amanhã+N) para funcionar com DATETIME
      * no SQLite/MySQL sem cortar o último dia da janela.
      */
-    public function scopeUpcomingDue(Builder $query, int $days = 7): Builder
+    public function scopeUpcomingDue(Builder $query, int $days = Constants::UPCOMING_DUE_DAYS): Builder
     {
         $days = max(1, $days);
         $today = now()->toDateString();
@@ -239,9 +252,9 @@ class Transaction extends Model
 
         return $query
             ->where('finished', false)
-            ->whereRaw(static::dueDateExpression().' >= ?', [$today])
-            ->whereRaw(static::dueDateExpression().' < ?', [$untilExclusive])
-            ->orderByRaw(static::dueDateExpression().' ASC');
+            ->whereRaw(static::dueDateExpression() . ' >= ?', [$today])
+            ->whereRaw(static::dueDateExpression() . ' < ?', [$untilExclusive])
+            ->orderByRaw(static::dueDateExpression() . ' ASC');
     }
 
     /**

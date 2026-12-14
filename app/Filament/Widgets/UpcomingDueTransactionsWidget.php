@@ -4,6 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Enums\TransactionType;
 use App\Filament\Resources\Transactions\TransactionResource;
+use App\Helpers\Constants;
 use App\Models\Transactions\Transaction;
 use App\Services\Transactions\MonthlyBalanceService;
 use App\Tables\Columns\MoneyColumn;
@@ -22,7 +23,7 @@ class UpcomingDueTransactionsWidget extends BaseWidget
 
     protected int|string|array $columnSpan = 'full';
 
-    protected static ?string $heading = 'Vencem nos próximos 7 dias';
+    protected static ?string $heading = 'Vencem nos próximos ' . Constants::UPCOMING_DUE_DAYS . ' dias';
 
     protected static ?string $pollingInterval = null;
 
@@ -39,6 +40,7 @@ class UpcomingDueTransactionsWidget extends BaseWidget
         $projectedBalance = $current + $income - $expense;
 
         return new HtmlString(view('filament.widgets.upcoming-due-heading', [
+            'interval' => Constants::UPCOMING_DUE_DAYS,
             'incomeLabel' => $this->formatCurrency($income),
             'expenseLabel' => $this->formatCurrency($expense),
             'projectedBalance' => $projectedBalance,
@@ -54,7 +56,7 @@ class UpcomingDueTransactionsWidget extends BaseWidget
             ->searchable(false)
             ->striped()
             ->emptyStateHeading('Nenhuma pendência')
-            ->emptyStateDescription('Não há lançamentos em aberto com vencimento nos próximos 7 dias.')
+            ->emptyStateDescription('Não há lançamentos em aberto com vencimento nos próximos ' . Constants::UPCOMING_DUE_DAYS . ' dias.')
             ->emptyStateIcon('heroicon-o-check-circle')
             ->columns([
                 Tables\Columns\ToggleColumn::make('finished')
@@ -119,7 +121,7 @@ class UpcomingDueTransactionsWidget extends BaseWidget
         return Transaction::query()
             ->with(['category', 'account'])
             ->withoutInvestments()
-            ->upcomingDue(7);
+            ->upcomingDue(Constants::UPCOMING_DUE_DAYS);
     }
 
     private function relativeDueLabel(Transaction $record): string
@@ -160,6 +162,6 @@ class UpcomingDueTransactionsWidget extends BaseWidget
 
     private function formatCurrency(int $currency): string
     {
-        return 'R$ '.number_format($currency / 100, 2, ',', '.');
+        return 'R$ ' . number_format($currency / 100, 2, ',', '.');
     }
 }
