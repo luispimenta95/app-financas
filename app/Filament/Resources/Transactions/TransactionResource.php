@@ -297,6 +297,7 @@ class TransactionResource extends Resource
                 fn () => $livewire->isListLayout()
                     ? null
                     : [
+                        'default' => 1,
                         'md' => 2,
                         'lg' => 3,
                         'xl' => 3,
@@ -402,51 +403,45 @@ class TransactionResource extends Resource
             ])
             ->actionsAlignment('right')
             ->actions([
-                Tables\Actions\Action::make('uploadStatement')
-                    ->label('Enviar fatura')
-                    ->icon('heroicon-m-document-arrow-up')
-                    ->color('info')
-                    ->iconButton()
-                    ->tooltip('Enviar fatura')
-                    ->visible(fn (Transaction $record): bool => financas_user_can(PlanFeature::CREDIT_CARD_PDF)
-                        && $record->isCreditCardBill()
-                        && ! $record->hasCreditCardStatement())
-                    ->url(fn (Transaction $record): string => static::getUrl('uploadStatement', ['record' => $record])),
-                Tables\Actions\Action::make('uploadPayslip')
-                    ->label('Enviar contracheque')
-                    ->icon('heroicon-m-document-currency-dollar')
-                    ->color('success')
-                    ->iconButton()
-                    ->tooltip('Enviar contracheque')
-                    ->visible(fn (Transaction $record): bool => financas_user_can(PlanFeature::PAYSLIP_PDF)
-                        && $record->isPayslip()
-                        && ! $record->hasPayslip())
-                    ->url(fn (Transaction $record): string => static::getUrl('uploadPayslip', ['record' => $record])),
-                Tables\Actions\Action::make('uploadBoleto')
-                    ->label(fn (Transaction $record): string => $record->hasBoleto() ? 'Atualizar boleto' : 'Enviar boleto')
-                    ->icon('heroicon-m-qr-code')
-                    ->color('warning')
-                    ->iconButton()
-                    ->tooltip(fn (Transaction $record): string => $record->hasBoleto() ? 'Atualizar boleto' : 'Enviar boleto')
-                    ->visible(fn (Transaction $record): bool => financas_user_can(PlanFeature::BOLETO_PDF)
-                        && $record->isExpense())
-                    ->url(fn (Transaction $record): string => static::getUrl('uploadBoleto', ['record' => $record])),
-                Tables\Actions\Action::make('statement')
-                    ->label('Gastos')
-                    ->icon('heroicon-m-receipt-percent')
+                // Menu único: evita fila de ícones estourar a largura no celular.
+                Tables\Actions\ActionGroup::make([
+                    Tables\Actions\Action::make('uploadStatement')
+                        ->label('Enviar fatura')
+                        ->icon('heroicon-m-document-arrow-up')
+                        ->color('info')
+                        ->visible(fn (Transaction $record): bool => financas_user_can(PlanFeature::CREDIT_CARD_PDF)
+                            && $record->isCreditCardBill()
+                            && ! $record->hasCreditCardStatement())
+                        ->url(fn (Transaction $record): string => static::getUrl('uploadStatement', ['record' => $record])),
+                    Tables\Actions\Action::make('uploadPayslip')
+                        ->label('Enviar contracheque')
+                        ->icon('heroicon-m-document-currency-dollar')
+                        ->color('success')
+                        ->visible(fn (Transaction $record): bool => financas_user_can(PlanFeature::PAYSLIP_PDF)
+                            && $record->isPayslip()
+                            && ! $record->hasPayslip())
+                        ->url(fn (Transaction $record): string => static::getUrl('uploadPayslip', ['record' => $record])),
+                    Tables\Actions\Action::make('uploadBoleto')
+                        ->label(fn (Transaction $record): string => $record->hasBoleto() ? 'Atualizar boleto' : 'Enviar boleto')
+                        ->icon('heroicon-m-qr-code')
+                        ->color('warning')
+                        ->visible(fn (Transaction $record): bool => financas_user_can(PlanFeature::BOLETO_PDF)
+                            && $record->isExpense())
+                        ->url(fn (Transaction $record): string => static::getUrl('uploadBoleto', ['record' => $record])),
+                    Tables\Actions\Action::make('statement')
+                        ->label('Gastos da fatura')
+                        ->icon('heroicon-m-receipt-percent')
+                        ->color('gray')
+                        ->url(fn (Transaction $record): string => static::getUrl('statement', ['record' => $record]))
+                        ->visible(fn (Transaction $record): bool => $record->hasCreditCardStatement()),
+                    Tables\Actions\ViewAction::make()
+                        ->label('Visualizar'),
+                    Tables\Actions\EditAction::make()
+                        ->label('Editar'),
+                ])
+                    ->icon('heroicon-m-ellipsis-vertical')
                     ->color('gray')
-                    ->iconButton()
-                    ->tooltip('Gastos da fatura')
-                    ->url(fn (Transaction $record): string => static::getUrl('statement', ['record' => $record]))
-                    ->visible(fn (Transaction $record): bool => $record->hasCreditCardStatement()),
-                Tables\Actions\ViewAction::make()
-                    ->label('Visualizar')
-                    ->iconButton()
-                    ->tooltip('Visualizar'),
-                Tables\Actions\EditAction::make()
-                    ->label('Editar')
-                    ->iconButton()
-                    ->tooltip('Editar'),
+                    ->tooltip('Ações'),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
@@ -635,6 +630,7 @@ class TransactionResource extends Resource
                 ->weight(FontWeight::Medium)
                 ->wrap()
                 ->limit(48)
+                ->extraAttributes(['class' => 'min-w-0'], merge: true)
                 ->getStateUsing(fn (Transaction $record): string => $record->displayTitle())
                 ->tooltip(fn (Transaction $record): string => $record->displayTitle())
                 ->description(fn (Transaction $record): ?string => $record->account?->name),
