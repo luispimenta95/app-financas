@@ -148,7 +148,9 @@ class InvestmentResource extends Resource
                 TextColumn::make('name')
                     ->label('Nome')
                     ->searchable()
-                    ->sortable(),
+                    ->sortable()
+                    ->wrap()
+                    ->extraAttributes(['class' => 'min-w-0'], merge: true),
 
                 TextColumn::make('institution')
                     ->label('Instituição')
