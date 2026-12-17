@@ -1,0 +1,91 @@
+# Deploy da master no homelab.
+#
+# O job roda num runner self-hosted nesta máquina (o GitHub não alcança
+# 192.168.101.13). Registro único, como o usuário que já usa o Docker:
+#   Settings → Actions → Runners → New self-hosted runner
+#   labels padrão (self-hosted, linux, x64) bastam.
+#
+# O checkout publicado é /mnt/Servidor/homelab/app-financas. vendor,
+# node_modules e public/build já vão no git — o deploy só faz pull,
+# migrate e recria o container (OPcache ligado).
+
+name: Deploy
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-homelab
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Homelab
+    runs-on: self-hosted
+    timeout-minutes: 15
+    steps:
+      - name: Atualizar a master publicada
+        working-directory: /mnt/Servidor/homelab/app-financas
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+
+          if [ ! -d /mnt/Servidor/homelab/app-financas/.git ]; then
+            echo "Checkout publicado não encontrado."
+            exit 1
+          fi
+
+          if [ "$(git rev-parse --abbrev-ref HEAD)" != "master" ]; then
+            echo "O diretório publicado não está em master ($(git rev-parse --abbrev-ref HEAD))."
+            exit 1
+          fi
+
+          if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+            echo "Há alterações locais em arquivos versionados. Deploy abortado."
+            git status --short
+            exit 1
+          fi
+
+          git -c http.extraheader="AUTHORIZATION: bearer ${GH_TOKEN}" fetch origin master
+
+          echo "Commits a publicar:"
+          git log --oneline HEAD..origin/master || true
+
+          git merge --ff-only origin/master
+
+      - name: Migrar e limpar cache
+        run: |
+          set -euo pipefail
+          docker exec -w /var/www/html app-financas php artisan migrate --force
+          docker exec -w /var/www/html app-financas php artisan optimize:clear
+
+      - name: Recriar o container
+        working-directory: /mnt/Servidor/homelab
+        run: |
+          set -euo pipefail
+          docker compose up -d --force-recreate app-financas
+
+      - name: Aguardar o app responder
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 30); do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ || true)"
+            case "$code" in
+              200|301|302)
+                echo "App respondeu HTTP ${code}"
+                exit 0
+                ;;
+            esac
+            sleep 2
+          done
+          echo "O app não respondeu em http://127.0.0.1:8080"
+          docker ps --filter name=app-financas --format '{{.Status}}' || true
+          exit 1
