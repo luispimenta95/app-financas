@@ -54,7 +54,15 @@ jobs:
             exit 1
           fi
 
-          git -c http.extraheader="AUTHORIZATION: bearer ${GH_TOKEN}" fetch origin master
+          # O git daqui rejeita Authorization: Bearer. O Actions usa Basic,
+          # no mesmo formato do actions/checkout. Se o token falhar, as
+          # credenciais já salvas neste usuário ainda conseguem buscar.
+          basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          if ! git -c "http.extraheader=AUTHORIZATION: basic ${basic}" fetch origin master; then
+            echo "Fetch com o token do Actions falhou; usando as credenciais locais."
+            git fetch origin master
+          fi
+          unset basic
 
           echo "Commits a publicar:"
           git log --oneline HEAD..origin/master || true
