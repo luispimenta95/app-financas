@@ -46,7 +46,7 @@ jobs:
           TARGET: domains/financeiro.missaonomeacao.com.br/public_html/
           # ssh-deploy quebra ARGS por espaço. O "_" no filtro é o espaço do rsync:
           # P_.env protege o .env de produção contra o --delete.
-          ARGS: "-avzr --delete --filter=P_.env --filter=P_.env.backup --filter=P_.env.production --filter=P_storage/ --filter=P_bootstrap/cache/ --filter=P_public/storage --exclude=.env --exclude=.env.* --exclude=storage/ --exclude=bootstrap/cache/ --exclude=public/storage"
+          ARGS: "-avzr --delete --filter=P_.env --filter=P_.env.backup --filter=P_.env.production --filter=P_storage/ --filter=P_bootstrap/cache/ --filter=P_public/storage --filter=P_.composer-cache/ --exclude=.env --exclude=.env.* --exclude=storage/ --exclude=bootstrap/cache/ --exclude=public/storage --exclude=.composer-cache/"
           EXCLUDE: "/.git/, /node_modules/, /vendor/, /tests/, /docs/"
           SSH_CMD_ARGS: "-o ConnectTimeout=30 -o ServerAliveInterval=15 -o StrictHostKeyChecking=no"
           SCRIPT_AFTER_REQUIRED: "true"
@@ -57,12 +57,15 @@ jobs:
               echo "ERRO: .env ausente. O rsync não pode apagar esse arquivo."
               exit 1
             fi
-            composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
-            php artisan migrate --force --no-interaction
+            # O binário `php` da conta é 8.3. O lock atual exige 8.4, que a web
+            # usa via AddHandler em .htaccess.
+            PHP=/opt/alt/php84/usr/bin/php
+            "$PHP" /usr/local/bin/composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+            "$PHP" artisan migrate --force --no-interaction
             if [ ! -e public/storage ]; then
-              php artisan storage:link --no-interaction
+              "$PHP" artisan storage:link --no-interaction
             fi
-            php artisan optimize:clear --no-interaction
+            "$PHP" artisan optimize:clear --no-interaction
 
       - name: Conferir se o site responde
         run: |
