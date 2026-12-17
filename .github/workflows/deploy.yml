@@ -1,13 +1,7 @@
-# Deploy da master no homelab.
+# Deploy da master na Hostinger (financeiro.missaonomeacao.com.br).
 #
-# O job roda num runner self-hosted nesta máquina (o GitHub não alcança
-# 192.168.101.13). Registro único, como o usuário que já usa o Docker:
-#   Settings → Actions → Runners → New self-hosted runner
-#   labels padrão (self-hosted, linux, x64) bastam.
-#
-# O checkout publicado é /mnt/Servidor/homelab/app-financas. vendor,
-# node_modules e public/build já vão no git — o deploy só faz pull,
-# migrate e recria o container (OPcache ligado).
+# Secrets do repositório: HOSTINGER_KEY, HOSTINGER_HOST, HOSTINGER_USER, HOSTINGER_PORT.
+# O rsync não envia nem apaga .env, storage/ (anexos) nem bootstrap/cache.
 
 name: Deploy
 
@@ -18,7 +12,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: deploy-homelab
+  group: deploy-hostinger
   cancel-in-progress: false
 
 permissions:
@@ -26,74 +20,62 @@ permissions:
 
 jobs:
   deploy:
-    name: Homelab
-    runs-on: self-hosted
-    timeout-minutes: 15
+    name: Hostinger
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - name: Atualizar a master publicada
-        working-directory: /mnt/Servidor/homelab/app-financas
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build dos assets
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Compilar o front
+        run: npm ci && npm run build
+
+      - name: Publicar na Hostinger
+        uses: easingthemes/ssh-deploy@v5.1.0
+        with:
+          SSH_PRIVATE_KEY: ${{ secrets.HOSTINGER_KEY }}
+          REMOTE_HOST: ${{ secrets.HOSTINGER_HOST }}
+          REMOTE_USER: ${{ secrets.HOSTINGER_USER }}
+          REMOTE_PORT: ${{ secrets.HOSTINGER_PORT }}
+          TARGET: domains/financeiro.missaonomeacao.com.br/public_html/
+          # ssh-deploy quebra ARGS por espaço. O "_" no filtro é o espaço do rsync:
+          # P_.env protege o .env de produção contra o --delete.
+          ARGS: "-avzr --delete --filter=P_.env --filter=P_.env.backup --filter=P_.env.production --filter=P_storage/ --filter=P_bootstrap/cache/ --filter=P_public/storage --exclude=.env --exclude=.env.* --exclude=storage/ --exclude=bootstrap/cache/ --exclude=public/storage"
+          EXCLUDE: "/.git/, /node_modules/, /vendor/, /tests/, /docs/"
+          SSH_CMD_ARGS: "-o ConnectTimeout=30 -o ServerAliveInterval=15 -o StrictHostKeyChecking=no"
+          SCRIPT_AFTER_REQUIRED: "true"
+          SCRIPT_AFTER: |
+            set -euo pipefail
+            cd domains/financeiro.missaonomeacao.com.br/public_html
+            if [ ! -f .env ]; then
+              echo "ERRO: .env ausente. O rsync não pode apagar esse arquivo."
+              exit 1
+            fi
+            composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+            php artisan migrate --force --no-interaction
+            if [ ! -e public/storage ]; then
+              php artisan storage:link --no-interaction
+            fi
+            php artisan optimize:clear --no-interaction
+
+      - name: Conferir se o site responde
         run: |
           set -euo pipefail
-          export GIT_TERMINAL_PROMPT=0
-
-          if [ ! -d /mnt/Servidor/homelab/app-financas/.git ]; then
-            echo "Checkout publicado não encontrado."
-            exit 1
-          fi
-
-          if [ "$(git rev-parse --abbrev-ref HEAD)" != "master" ]; then
-            echo "O diretório publicado não está em master ($(git rev-parse --abbrev-ref HEAD))."
-            exit 1
-          fi
-
-          if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-            echo "Há alterações locais em arquivos versionados. Deploy abortado."
-            git status --short
-            exit 1
-          fi
-
-          # O git daqui rejeita Authorization: Bearer. O Actions usa Basic,
-          # no mesmo formato do actions/checkout. Se o token falhar, as
-          # credenciais já salvas neste usuário ainda conseguem buscar.
-          basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
-          if ! git -c "http.extraheader=AUTHORIZATION: basic ${basic}" fetch origin master; then
-            echo "Fetch com o token do Actions falhou; usando as credenciais locais."
-            git fetch origin master
-          fi
-          unset basic
-
-          echo "Commits a publicar:"
-          git log --oneline HEAD..origin/master || true
-
-          git merge --ff-only origin/master
-
-      - name: Migrar e limpar cache
-        run: |
-          set -euo pipefail
-          docker exec -w /var/www/html app-financas php artisan migrate --force
-          docker exec -w /var/www/html app-financas php artisan optimize:clear
-
-      - name: Recriar o container
-        working-directory: /mnt/Servidor/homelab
-        run: |
-          set -euo pipefail
-          docker compose up -d --force-recreate app-financas
-
-      - name: Aguardar o app responder
-        run: |
-          set -euo pipefail
-          for _ in $(seq 1 30); do
-            code="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ || true)"
+          for _ in $(seq 1 15); do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://financeiro.missaonomeacao.com.br/ || true)"
             case "$code" in
               200|301|302)
-                echo "App respondeu HTTP ${code}"
+                echo "Site respondeu HTTP ${code}"
                 exit 0
                 ;;
             esac
             sleep 2
           done
-          echo "O app não respondeu em http://127.0.0.1:8080"
-          docker ps --filter name=app-financas --format '{{.Status}}' || true
+          echo "O site não respondeu em https://financeiro.missaonomeacao.com.br/"
           exit 1
