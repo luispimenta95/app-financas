@@ -9,7 +9,7 @@ use App\Models\User;
 use Filament\Tables\Actions\ActionGroup;
 use Livewire\Livewire;
 
-it('defaults transactions to grid layout with grouped row actions', function () {
+it('defaults transactions to list layout with grouped row actions', function () {
     $user = User::factory()->create();
     $this->actingAs($user);
 
@@ -45,7 +45,8 @@ it('defaults transactions to grid layout with grouped row actions', function () 
         ->assertSuccessful()
         ->assertSee('Conta de luz');
 
-    expect($component->instance()->isGridLayout())->toBeTrue()
+    expect($component->instance()->isGridLayout())->toBeFalse()
+        ->and($component->instance()->isListLayout())->toBeTrue()
         ->and($component->instance()->getTable()->getActions())
         ->toHaveCount(1)
         ->and($component->instance()->getTable()->getActions()[0])

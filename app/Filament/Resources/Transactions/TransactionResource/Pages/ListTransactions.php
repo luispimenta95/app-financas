@@ -28,6 +28,20 @@ class ListTransactions extends ListRecords
     public bool $hasFocusedOnCurrentDate = false;
 
     /**
+     * Tabela no desktop. Cards só no celular, pelo CSS (max-width: 767px).
+     * Ignora layoutView e o localStorage do plugin, que recolocavam a grade.
+     */
+    public function getLayoutView(): string
+    {
+        return 'list';
+    }
+
+    public function bootedHasToggleableTable(): void
+    {
+        // Sem o hook do plugin: ele lia o localStorage e voltava a mostrar cards no desktop.
+    }
+
+    /**
      * @var list<string>
      */
     public array $expandedStatements = [];

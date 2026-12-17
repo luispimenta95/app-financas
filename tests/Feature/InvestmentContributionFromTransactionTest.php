@@ -42,7 +42,7 @@ beforeEach(function () {
 
 function investmentTransactionForm(array $overrides = []): array
 {
-    return array_merge([
+    $data = array_merge([
         'amount' => '250,00',
         'due_date' => '2026-12-03',
         'description' => 'Aporte CDB',
@@ -50,6 +50,12 @@ function investmentTransactionForm(array $overrides = []): array
         'finished' => false,
         'recurrence' => false,
     ], $overrides);
+
+    if (($data['finished'] ?? false) && blank($data['payment_date'] ?? null)) {
+        $data['payment_date'] = $data['due_date'];
+    }
+
+    return $data;
 }
 
 test('lista de investimentos aparece somente na categoria Investimentos', function () {
@@ -77,11 +83,28 @@ test('criar transacao em Investimentos exige um investimento cadastrado', functi
         ->and($this->investment->fresh()->amount)->toBe(100000);
 });
 
+test('criar transacao em aberto nao altera o investimento', function () {
+    Livewire::test(CreateTransaction::class)
+        ->fillForm(investmentTransactionForm([
+            'category_id' => $this->investmentCategory->id,
+            'investment_id' => $this->investment->id,
+        ]))
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $transaction = Transaction::query()->sole();
+
+    expect($transaction->finished)->toBeFalse()
+        ->and($transaction->investment_id)->toBe($this->investment->id)
+        ->and($this->investment->fresh()->amount)->toBe(100000);
+});
+
 test('criar transacao em Investimentos soma o valor ao investimento selecionado', function () {
     Livewire::test(CreateTransaction::class)
         ->fillForm(investmentTransactionForm([
             'category_id' => $this->investmentCategory->id,
             'investment_id' => $this->investment->id,
+            'finished' => true,
         ]))
         ->call('create')
         ->assertHasNoFormErrors();
@@ -99,6 +122,7 @@ test('criar pela listagem tambem soma o valor ao investimento selecionado', func
         ->callTableAction('create', null, investmentTransactionForm([
             'category_id' => $this->investmentCategory->id,
             'investment_id' => $this->investment->id,
+            'finished' => true,
         ]))
         ->assertHasNoTableActionErrors();
 
@@ -128,6 +152,7 @@ test('recorrencia soma apenas o lancamento atual', function () {
             'category_id' => $this->investmentCategory->id,
             'investment_id' => $this->investment->id,
             'amount' => '100,00',
+            'finished' => true,
             'recurrence' => true,
             'recurrence_months' => 3,
             'is_installment' => false,
@@ -146,6 +171,7 @@ test('editar o valor da transacao ajusta o investimento pela diferenca', functio
         ->fillForm(investmentTransactionForm([
             'category_id' => $this->investmentCategory->id,
             'investment_id' => $this->investment->id,
+            'finished' => true,
         ]))
         ->call('create')
         ->assertHasNoFormErrors();
@@ -170,6 +196,7 @@ test('excluir a transacao devolve o valor ao investimento', function () {
         ->fillForm(investmentTransactionForm([
             'category_id' => $this->investmentCategory->id,
             'investment_id' => $this->investment->id,
+            'finished' => true,
         ]))
         ->call('create')
         ->assertHasNoFormErrors();
@@ -185,6 +212,7 @@ test('trocar a categoria desfaz o valor somado ao investimento', function () {
         ->fillForm(investmentTransactionForm([
             'category_id' => $this->investmentCategory->id,
             'investment_id' => $this->investment->id,
+            'finished' => true,
         ]))
         ->call('create')
         ->assertHasNoFormErrors();
@@ -241,6 +269,7 @@ test('edicao que deixaria o investimento negativo nao altera os saldos', functio
             'category_id' => $this->investmentCategory->id,
             'investment_id' => $this->investment->id,
             'amount' => '800,00',
+            'finished' => true,
         ]))
         ->call('create')
         ->assertHasNoFormErrors();
@@ -262,4 +291,46 @@ test('edicao que deixaria o investimento negativo nao altera os saldos', functio
 
     expect($transaction->fresh()->amount)->toBe(80000)
         ->and($this->investment->fresh()->amount)->toBe(10000);
+});
+
+test('marcar a transacao como paga soma o valor e desmarcar devolve', function () {
+    Livewire::test(CreateTransaction::class)
+        ->fillForm(investmentTransactionForm([
+            'category_id' => $this->investmentCategory->id,
+            'investment_id' => $this->investment->id,
+            'amount' => '80,00',
+        ]))
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $transaction = Transaction::query()->sole();
+
+    expect($this->investment->fresh()->amount)->toBe(100000);
+
+    Livewire::test(EditTransaction::class, [
+        'record' => $transaction->getRouteKey(),
+    ])
+        ->fillForm([
+            'amount' => '40,00',
+        ])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($transaction->fresh()->amount)->toBe(4000)
+        ->and($this->investment->fresh()->amount)->toBe(100000);
+
+    $transaction->refresh();
+    $transaction->finished = true;
+    $transaction->payment_date = $transaction->due_date;
+    $transaction->save();
+
+    expect($this->investment->fresh()->amount)->toBe(104000);
+
+    $transaction->refresh();
+    $transaction->finished = false;
+    $transaction->payment_date = null;
+    $transaction->save();
+
+    expect($transaction->fresh()->finished)->toBeFalse()
+        ->and($this->investment->fresh()->amount)->toBe(100000);
 });

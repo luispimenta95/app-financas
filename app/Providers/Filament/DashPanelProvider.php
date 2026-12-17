@@ -110,13 +110,12 @@ class DashPanelProvider extends PanelProvider
             ])
             ->plugins([
                 TableLayoutTogglePlugin::make()
-                    // Grid (cards) cabe melhor no celular; o usuário ainda pode trocar para lista.
-                    ->setDefaultLayout('grid')
-                    ->persistLayoutInLocalStorage(true) // allow user to keep his layout preference in his local storage
-                    ->shareLayoutBetweenPages(false) // allow all tables to share the layout option (requires persistLayoutInLocalStorage to be true)
-                    ->displayToggleAction() // used to display the toogle button automatically, on the desired filament hook (defaults to table bar)
-                    ->listLayoutButtonIcon('heroicon-o-list-bullet')
-                    ->gridLayoutButtonIcon('heroicon-o-squares-2x2'),
+                    // Tabela no desktop. No celular (max-width: 767px) o CSS da lista vira cards.
+                    // Sem toggle nem localStorage: uma preferência "grid" recolocava cards no desktop.
+                    ->setDefaultLayout('list')
+                    ->persistLayoutInLocalStorage(false)
+                    ->shareLayoutBetweenPages(false)
+                    ->displayToggleAction(false),
             ]);
     }
 }

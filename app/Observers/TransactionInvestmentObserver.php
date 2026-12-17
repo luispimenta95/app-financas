@@ -12,7 +12,7 @@ class TransactionInvestmentObserver
 
     public function created(Transaction $transaction): void
     {
-        if (!$this->isLinked($transaction)) {
+        if (!$this->isApplied($transaction)) {
             return;
         }
 
@@ -24,24 +24,24 @@ class TransactionInvestmentObserver
 
     public function updating(Transaction $transaction): void
     {
-        if (!$transaction->isDirty(['amount', 'investment_id', 'category_id'])) {
+        if (!$transaction->isDirty(['amount', 'investment_id', 'category_id', 'finished'])) {
             return;
         }
 
-        $fromId = $this->wasLinked($transaction) ? $transaction->getOriginal('investment_id') : null;
-        $toId = $this->isLinked($transaction) ? $transaction->investment_id : null;
+        $fromId = $this->wasApplied($transaction) ? $transaction->getOriginal('investment_id') : null;
+        $toId = $this->isApplied($transaction) ? $transaction->investment_id : null;
 
         $this->adjustInvestmentAmount->transfer(
             is_string($fromId) ? $fromId : null,
-            (int) $transaction->getOriginal('amount'),
+            $this->wasApplied($transaction) ? (int) $transaction->getOriginal('amount') : 0,
             is_string($toId) ? $toId : null,
-            (int) $transaction->amount,
+            $this->isApplied($transaction) ? (int) $transaction->amount : 0,
         );
     }
 
     public function deleting(Transaction $transaction): void
     {
-        if (!$this->isLinked($transaction)) {
+        if (!$this->isApplied($transaction)) {
             return;
         }
 
@@ -49,6 +49,20 @@ class TransactionInvestmentObserver
             (string) $transaction->investment_id,
             -1 * (int) $transaction->amount,
         );
+    }
+
+    /**
+     * Só o lançamento pago entra no saldo. Uma transação em aberto
+     * pode ficar vinculada sem mover o investimento.
+     */
+    private function isApplied(Transaction $transaction): bool
+    {
+        return $this->isLinked($transaction) && (bool) $transaction->finished;
+    }
+
+    private function wasApplied(Transaction $transaction): bool
+    {
+        return $this->wasLinked($transaction) && (bool) $transaction->getOriginal('finished');
     }
 
     private function isLinked(Transaction $transaction): bool
